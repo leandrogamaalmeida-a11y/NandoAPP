@@ -686,7 +686,33 @@
       border-color: rgba(16, 185, 129, 0.45);
     }
 
-    /* ==================== MODALS & TOAST ==================== */
+        /* Fix Rotina: manter texto e selo na horizontal no mobile */
+    #moduleContainer .list-item {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+    }
+    #moduleContainer .list-item .list-text {
+      flex: 1 0 100%;
+      order: 10;
+      width: 100%;
+      min-width: 0;
+      white-space: normal;
+      word-break: normal;
+      overflow-wrap: break-word;
+      writing-mode: horizontal-tb;
+      margin-top: 4px;
+    }
+    #moduleContainer .list-item .rec-badge {
+      display: inline-flex;
+      align-items: center;
+      white-space: nowrap;
+      writing-mode: horizontal-tb;
+      flex-shrink: 0;
+    }
+
+/* ==================== MODALS & TOAST ==================== */
     .modal-backdrop {
       position: fixed;
       inset: 0;
