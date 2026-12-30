@@ -686,33 +686,7 @@
       border-color: rgba(16, 185, 129, 0.45);
     }
 
-        /* Fix Rotina: manter texto e selo na horizontal no mobile */
-    #moduleContainer .list-item {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: 6px;
-    }
-    #moduleContainer .list-item .list-text {
-      flex: 1 0 100%;
-      order: 10;
-      width: 100%;
-      min-width: 0;
-      white-space: normal;
-      word-break: normal;
-      overflow-wrap: break-word;
-      writing-mode: horizontal-tb;
-      margin-top: 4px;
-    }
-    #moduleContainer .list-item .rec-badge {
-      display: inline-flex;
-      align-items: center;
-      white-space: nowrap;
-      writing-mode: horizontal-tb;
-      flex-shrink: 0;
-    }
-
-/* ==================== MODALS & TOAST ==================== */
+    /* ==================== MODALS & TOAST ==================== */
     .modal-backdrop {
       position: fixed;
       inset: 0;
@@ -783,7 +757,10 @@
       <div class="cat-top-bar">
         <button id="categoriesBackBtn" type="button" class="btn-back" aria-label="Voltar para a tela inicial">←</button>
         <h2 class="cat-top-title">Categorias</h2>
-        <button id="categoriesSearchBtn" type="button" class="search-icon-btn" style="margin-left:auto;" aria-label="Busca rápida">🔍</button>
+        <div style="margin-left:auto;display:flex;align-items:center;gap:8px;">
+          <button id="categoriesSyncBtn" type="button" class="search-icon-btn" aria-label="Sync na nuvem" title="Sync / Nuvem">☁️</button>
+          <button id="categoriesSearchBtn" type="button" class="search-icon-btn" aria-label="Busca rápida">🔍</button>
+        </div>
       </div>
       <div id="categoriesGrid" class="cat-grid"></div>
       <div class="cat-summary-section">
@@ -812,6 +789,7 @@
         </button>
 
         <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
+          <button id="headerSyncBtn" type="button" class="search-icon-btn" aria-label="Sync na nuvem" title="Sync / Nuvem">☁️</button>
           <button id="headerSearchBtn" type="button" class="search-icon-btn" aria-label="Busca rápida">🔍</button>
           <button id="areaSelectorToggle" type="button" class="selector-btn">
             <span id="areaSelectorIcon">💰</span>
@@ -970,6 +948,7 @@
       let toastTimer = null;
       let syncDebounceTimer = null;
       let isPullingFromCloud = false;
+      let lastSyncError = '';
 
       /* ==================== HELPERS ==================== */
       function uid() {
@@ -1232,7 +1211,12 @@
             updated_at: updatedAtISO || new Date().toISOString()
           }])
         });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        if (!res.ok) {
+          const errText = await res.text().catch(() => '');
+          lastSyncError = `HTTP ${res.status}${errText ? ': ' + errText.slice(0, 120) : ''}`;
+          throw new Error(lastSyncError);
+        }
+        lastSyncError = '';
         cfg.lastSync = new Date().toISOString();
         saveSyncConfig(cfg);
         return true;
@@ -1249,10 +1233,13 @@
           await pushSnapshotToSupabase(latest.payload, latest.updatedAt);
           saveSyncQueue([]);
           updateSyncStatusLabel();
-        } catch (e) {}
+        } catch (e) {
+          lastSyncError = e && e.message ? e.message : 'Erro de rede';
+          updateSyncStatusLabel();
+        }
       }
 
-      async function pullSnapshotFromSupabase(showFeedback) {
+      async function pullSnapshotFromSupabase(showFeedback, opts) {
         const cfg = loadSyncConfig();
         if (!cfg.url || !cfg.key || !cfg.profile) {
           if (showFeedback) showToast('Configure URL, chave e perfil do Supabase.');
@@ -1271,7 +1258,7 @@
           if (!res.ok) throw new Error(`HTTP ${res.status}`);
           const rows = await res.json();
           if (!Array.isArray(rows) || rows.length === 0 || !rows[0].payload) {
-            if (showFeedback) showToast('Nenhum dado encontrado na nuvem para este perfil.');
+            if (showFeedback && !(opts && opts.silentIfEmpty)) showToast('Nenhum dado encontrado na nuvem para este perfil.');
             return false;
           }
           isPullingFromCloud = true;
@@ -1286,6 +1273,8 @@
           return true;
         } catch (e) {
           isPullingFromCloud = false;
+          lastSyncError = e && e.message ? e.message : 'Falha ao baixar';
+          updateSyncStatusLabel();
           if (showFeedback) showToast('Falha ao baixar da nuvem.');
           return false;
         }
@@ -1321,7 +1310,8 @@
         }
         const pendingTxt = qLen > 0 ? ` • ${qLen} alteração(ões) pendente(s) na fila offline` : ' • Sincronizado';
         const lastTxt = cfg.lastSync ? ` • Último sync: ${new Date(cfg.lastSync).toLocaleTimeString('pt-BR')}` : '';
-        el.textContent = `Perfil: ${cfg.profile}${pendingTxt}${lastTxt}`;
+        const errTxt = lastSyncError ? ` • Erro: ${lastSyncError}` : '';
+        el.textContent = `Perfil: ${cfg.profile}${pendingTxt}${lastTxt}${errTxt}`;
       }
 
       /* ==================== CONFIRM MODAL ==================== */
@@ -4880,6 +4870,12 @@
       window.addEventListener('online', () => {
         flushSyncQueue();
       });
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') {
+          flushSyncQueue();
+          pullSnapshotFromSupabase(false, { silentIfEmpty: true });
+        }
+      });
 
       /* ==================== GLOBAL SEARCH ==================== */
       const searchModal = document.getElementById('nandoSearchModal');
@@ -5003,6 +4999,8 @@
         });
       }
 
+      document.getElementById('categoriesSyncBtn').addEventListener('click', openSyncModal);
+      document.getElementById('headerSyncBtn').addEventListener('click', openSyncModal);
       document.getElementById('categoriesSearchBtn').addEventListener('click', openSearchModal);
       document.getElementById('headerSearchBtn').addEventListener('click', openSearchModal);
       document.getElementById('searchCloseBtn').addEventListener('click', closeSearchModal);
@@ -5232,9 +5230,22 @@
       }
 
       /* ==================== INIT ==================== */
+      async function syncOnStartup() {
+        await flushSyncQueue();
+        const cfg = loadSyncConfig();
+        if (!cfg.url || !cfg.key || !cfg.profile) return;
+        const localRaw = localStorage.getItem(STORAGE_KEY);
+        const hasLocalData = Boolean(localRaw && localRaw !== '{}');
+        const pulled = await pullSnapshotFromSupabase(false, { silentIfEmpty: true });
+        if (!pulled && hasLocalData) {
+          enqueueSyncSnapshot(loadData());
+          await flushSyncQueue();
+        }
+      }
+
       buildMenus();
       showHome();
-      flushSyncQueue();
+      syncOnStartup();
       initNotifications();
     })();
   </script>
