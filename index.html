@@ -2196,7 +2196,24 @@
             const [k, id] = btn.dataset.rotDel.split(':');
             const it = day[k].find(i => i.id === id);
             openConfirm('Excluir hábito', `Excluir "${it ? it.text : 'este item'}"?`, () => {
-              day[k] = day[k].filter(i => i.id !== id);
+              if (it) {
+                const normText = String(it.text || '').trim().toLowerCase();
+                day[k] = day[k].filter(i => i.id !== id);
+                if (normText && it.recurrence && it.recurrence !== 'none') {
+                  Object.keys(r.byDate || {}).forEach(dISO => {
+                    const dObj = r.byDate[dISO];
+                    if (!dObj || !Array.isArray(dObj[k])) return;
+                    dObj[k] = dObj[k].filter(other => {
+                      if (!other) return false;
+                      const sameText = String(other.text || '').trim().toLowerCase() === normText;
+                      const isRec = other.recurrence && other.recurrence !== 'none';
+                      return !(sameText && isRec);
+                    });
+                  });
+                }
+              } else {
+                day[k] = day[k].filter(i => i.id !== id);
+              }
               saveData(all); renderRotina(area);
             });
           });
