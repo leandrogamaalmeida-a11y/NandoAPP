@@ -1971,36 +1971,17 @@
           return day[blockKey].some(x => String(x && x.text || '').trim().toLowerCase() === norm);
         };
 
-        /* Carry over uncompleted tasks from the previous day keeping scheduled time */
-        const prevISO = addDaysISO(dateISO, -1);
-        const prevDay = r.byDate[prevISO];
-        if (prevDay && typeof prevDay === 'object') {
-          ['manha', 'tarde', 'noite'].forEach(k => {
-            (Array.isArray(prevDay[k]) ? prevDay[k] : []).forEach(it => {
-              if (!it || it.done) return;
-              if (!hasItem(k, it.text)) {
-                day[k].push({
-                  id: uid(),
-                  text: it.text,
-                  time: it.time || '',
-                  recurrence: it.recurrence || 'none',
-                  startDate: it.startDate || prevISO,
-                  done: false
-                });
-              }
-            });
-          });
-        }
-
-        /* Repeat items marked as daily, weekly (same week), or monthly (following months) */
-        const targetMonth = dateISO.slice(0, 7);
-        const targetWeekStart = getWeekRangeISO(dateISO).startISO;
+        /* Repeat items strictly according to recurrence:
+           - 'none' (Única): stays only on its specified day
+           - 'daily' (Diária): repeats every day from anchor date onward
+           - 'weekly' (Semanal): repeats on the same weekday from anchor date onward
+           - 'monthly' (Mensal): repeats on the same day of the month from anchor date onward */
+        const targetWeekday = getWeekdayKeyFromISO(dateISO);
+        const targetDayOfMonth = dateISO.slice(8, 10);
         Object.keys(r.byDate).forEach(srcISO => {
           if (srcISO === dateISO || srcISO > dateISO) return;
           const srcDay = r.byDate[srcISO];
           if (!srcDay || typeof srcDay !== 'object') return;
-          const srcMonth = srcISO.slice(0, 7);
-          const srcWeekStart = getWeekRangeISO(srcISO).startISO;
           ['manha', 'tarde', 'noite'].forEach(k => {
             (Array.isArray(srcDay[k]) ? srcDay[k] : []).forEach(it => {
               if (!it || !it.recurrence || it.recurrence === 'none') return;
@@ -2008,8 +1989,8 @@
               if (dateISO < anchor) return;
               const shouldRepeat =
                 (it.recurrence === 'daily') ||
-                (it.recurrence === 'weekly' && targetWeekStart === srcWeekStart) ||
-                (it.recurrence === 'monthly' && targetMonth >= srcMonth);
+                (it.recurrence === 'weekly' && targetWeekday === getWeekdayKeyFromISO(anchor)) ||
+                (it.recurrence === 'monthly' && targetDayOfMonth === anchor.slice(8, 10));
               if (shouldRepeat && !hasItem(k, it.text)) {
                 day[k].push({
                   id: uid(),
