@@ -1987,6 +1987,7 @@
               if (!it || !it.recurrence || it.recurrence === 'none') return;
               const anchor = it.startDate || srcISO;
               if (dateISO < anchor) return;
+              if (it.endDate && dateISO >= it.endDate) return;
               const shouldRepeat =
                 (it.recurrence === 'daily') ||
                 (it.recurrence === 'weekly' && targetWeekday === getWeekdayKeyFromISO(anchor)) ||
@@ -2150,7 +2151,23 @@
           inp.addEventListener('change', () => {
             const [k, id] = inp.dataset.rotTime.split(':');
             const it = day[k].find(i => i.id === id);
-            if (it) it.time = inp.value;
+            if (it) {
+              const newTime = inp.value;
+              const normText = String(it.text || '').trim().toLowerCase();
+              it.time = newTime;
+              if (normText && it.recurrence && it.recurrence !== 'none') {
+                Object.keys(r.byDate || {}).forEach(dISO => {
+                  if (dISO < currentRotinaDate) return;
+                  const dObj = r.byDate[dISO];
+                  if (!dObj || !Array.isArray(dObj[k])) return;
+                  dObj[k].forEach(other => {
+                    if (other && String(other.text || '').trim().toLowerCase() === normText) {
+                      other.time = newTime;
+                    }
+                  });
+                });
+              }
+            }
             saveData(all); renderRotina(area);
           });
         });
@@ -2163,6 +2180,7 @@
               const normText = String(it.text || '').trim().toLowerCase();
               it.recurrence = newRec;
               if (!it.startDate) it.startDate = currentRotinaDate;
+              if (it.endDate) delete it.endDate;
               Object.keys(r.byDate || {}).forEach(dISO => {
                 const dObj = r.byDate[dISO];
                 if (!dObj || !Array.isArray(dObj[k])) return;
@@ -2170,6 +2188,7 @@
                   if (other && String(other.text || '').trim().toLowerCase() === normText) {
                     other.recurrence = newRec;
                     if (!other.startDate) other.startDate = it.startDate;
+                    if (dISO >= currentRotinaDate && other.endDate) delete other.endDate;
                   }
                 });
               });
@@ -2186,7 +2205,26 @@
             const inp = document.createElement('input');
             inp.type = 'text'; inp.value = it.text; inp.className = 'field flex-1'; inp.style.padding = '4px 8px'; inp.style.fontSize = '13px';
             span.replaceWith(inp); inp.focus();
-            const commit = () => { if (inp.value.trim()) it.text = inp.value.trim(); saveData(all); renderRotina(area); };
+            const commit = () => {
+              const newText = inp.value.trim();
+              if (newText) {
+                const oldNorm = String(it.text || '').trim().toLowerCase();
+                it.text = newText;
+                if (oldNorm && it.recurrence && it.recurrence !== 'none') {
+                  Object.keys(r.byDate || {}).forEach(dISO => {
+                    if (dISO < currentRotinaDate) return;
+                    const dObj = r.byDate[dISO];
+                    if (!dObj || !Array.isArray(dObj[k])) return;
+                    dObj[k].forEach(other => {
+                      if (other && String(other.text || '').trim().toLowerCase() === oldNorm) {
+                        other.text = newText;
+                      }
+                    });
+                  });
+                }
+              }
+              saveData(all); renderRotina(area);
+            };
             inp.addEventListener('blur', commit);
             inp.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); commit(); } if (ev.key === 'Escape') renderRotina(area); });
           });
@@ -2203,12 +2241,25 @@
                   Object.keys(r.byDate || {}).forEach(dISO => {
                     const dObj = r.byDate[dISO];
                     if (!dObj || !Array.isArray(dObj[k])) return;
-                    dObj[k] = dObj[k].filter(other => {
-                      if (!other) return false;
-                      const sameText = String(other.text || '').trim().toLowerCase() === normText;
-                      const isRec = other.recurrence && other.recurrence !== 'none';
-                      return !(sameText && isRec);
-                    });
+                    if (dISO < currentRotinaDate) {
+                      dObj[k].forEach(other => {
+                        if (!other) return;
+                        const sameText = String(other.text || '').trim().toLowerCase() === normText;
+                        const isRec = other.recurrence && other.recurrence !== 'none';
+                        if (sameText && isRec) {
+                          if (!other.endDate || other.endDate > currentRotinaDate) {
+                            other.endDate = currentRotinaDate;
+                          }
+                        }
+                      });
+                    } else {
+                      dObj[k] = dObj[k].filter(other => {
+                        if (!other) return false;
+                        const sameText = String(other.text || '').trim().toLowerCase() === normText;
+                        const isRec = other.recurrence && other.recurrence !== 'none';
+                        return !(sameText && isRec);
+                      });
+                    }
                   });
                 }
               } else {
