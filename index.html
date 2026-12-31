@@ -1272,7 +1272,16 @@
           isPullingFromCloud = false;
           updateSyncStatusLabel();
           if (showFeedback) showToast('Dados baixados da nuvem!');
-          if (!moduleScreen.classList.contains('hidden')) openArea(currentAreaId);
+          if (!moduleScreen.classList.contains('hidden')) {
+            const activeEl = document.activeElement;
+            const isTyping = activeEl && (
+              activeEl.tagName === 'INPUT' ||
+              activeEl.tagName === 'TEXTAREA' ||
+              activeEl.tagName === 'SELECT' ||
+              activeEl.isContentEditable
+            );
+            if (!isTyping) openArea(currentAreaId);
+          }
           return true;
         } catch (e) {
           isPullingFromCloud = false;
@@ -5114,11 +5123,12 @@
 
         const now = new Date();
         const today = getTodayISO();
+        const nowMinutes = now.getHours() * 60 + now.getMinutes();
         const nowHHMM = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
         const all = loadData();
         let changed = false;
 
-        /* 1. Rotina — exact HH:MM notification for today's pending items */
+        /* 1. Rotina — 1h before and exact HH:MM notification for today's pending items */
         const rotStore = all.rotina && all.rotina.byDate ? all.rotina.byDate : {};
         const rotDay = rotStore[today];
         if (rotDay && typeof rotDay === 'object') {
@@ -5126,6 +5136,26 @@
             (Array.isArray(rotDay[blockKey]) ? rotDay[blockKey] : []).forEach(it => {
               if (!it || it.done || !it.time) return;
               const itemTime = String(it.time).trim().slice(0, 5);
+              if (!/^\d{2}:\d{2}$/.test(itemTime)) return;
+              const [ih, im] = itemTime.split(':').map(Number);
+              const itemMinutes = ih * 60 + im;
+              const diffMin = itemMinutes - nowMinutes;
+
+              /* 1 hour before scheduled time */
+              if (diffMin === 60) {
+                const key1h = `${today}:rot_1h:${blockKey}:${it.id}:${itemTime}`;
+                if (!st.sent[key1h]) {
+                  st.sent[key1h] = true;
+                  changed = true;
+                  fireNativeNotification(
+                    `⏰ Rotina em 1h • ${itemTime}`,
+                    it.text || 'Sua tarefa começa em 1 hora!',
+                    key1h
+                  );
+                }
+              }
+
+              /* Exact scheduled time */
               if (itemTime === nowHHMM) {
                 const key = `${today}:rot:${blockKey}:${it.id}:${itemTime}`;
                 if (!st.sent[key]) {
@@ -5142,20 +5172,47 @@
           });
         }
 
-        /* 2. Dated categories — once per day summary of remaining/overdue days */
+        /* 2. Dated categories — notify 1 day before startDate and 1 day before endDate */
         if (st.lastDailyDate !== today) {
           const lines = [];
           const pushDated = (label, item, isDone) => {
             if (!item || isDone) return;
-            const targetDate = item.endDate || item.startDate || '';
-            if (!targetDate || !/^\d{4}-\d{2}-\d{2}$/.test(targetDate)) return;
-            const diff = diffDaysISO(today, targetDate);
             const title = item.title || item.text || label;
-            if (diff === 0) lines.push(`• ${label}: ${title} (Vence hoje)`);
-            else if (diff === 1) lines.push(`• ${label}: ${title} (Falta 1 dia)`);
-            else if (diff > 1) lines.push(`• ${label}: ${title} (Faltam ${diff} dias)`);
-            else if (diff === -1) lines.push(`• ${label}: ${title} (Atrasado há 1 dia)`);
-            else lines.push(`• ${label}: ${title} (Atrasado há ${Math.abs(diff)} dias)`);
+            const startDate = item.startDate && /^\d{4}-\d{2}-\d{2}$/.test(item.startDate) ? item.startDate : '';
+            const endDate = item.endDate && /^\d{4}-\d{2}-\d{2}$/.test(item.endDate) ? item.endDate : '';
+
+            if (startDate) {
+              const diffStart = diffDaysISO(today, startDate);
+              if (diffStart === 1) {
+                const sKey = `${today}:start_1d:${label}:${item.id || title}`;
+                if (!st.sent[sKey]) {
+                  st.sent[sKey] = true;
+                  changed = true;
+                  lines.push(`• ${label}: ${title} (Começa amanhã)`);
+                }
+              }
+            }
+
+            if (endDate) {
+              const diffEnd = diffDaysISO(today, endDate);
+              if (diffEnd === 1) {
+                const eKey = `${today}:end_1d:${label}:${item.id || title}`;
+                if (!st.sent[eKey]) {
+                  st.sent[eKey] = true;
+                  changed = true;
+                  lines.push(`• ${label}: ${title} (Termina amanhã)`);
+                }
+              } else if (diffEnd === 0) {
+                lines.push(`• ${label}: ${title} (Vence hoje)`);
+              } else if (diffEnd === -1) {
+                lines.push(`• ${label}: ${title} (Atrasado há 1 dia)`);
+              } else if (diffEnd < -1) {
+                lines.push(`• ${label}: ${title} (Atrasado há ${Math.abs(diffEnd)} dias)`);
+              }
+            } else if (startDate) {
+              const diffStart = diffDaysISO(today, startDate);
+              if (diffStart === 0) lines.push(`• ${label}: ${title} (Começa hoje)`);
+            }
           };
 
           (Array.isArray(all.metas) ? all.metas : []).forEach(g =>
