@@ -2237,7 +2237,10 @@
               if (it) {
                 const normText = String(it.text || '').trim().toLowerCase();
                 day[k] = day[k].filter(i => i.id !== id);
-                if (normText && it.recurrence && it.recurrence !== 'none') {
+                if (normText) {
+                  if (r.template && Array.isArray(r.template[k])) {
+                    r.template[k] = r.template[k].filter(other => other && String(other.text || '').trim().toLowerCase() !== normText);
+                  }
                   Object.keys(r.byDate || {}).forEach(dISO => {
                     const dObj = r.byDate[dISO];
                     if (!dObj || !Array.isArray(dObj[k])) return;
@@ -2245,8 +2248,7 @@
                       dObj[k].forEach(other => {
                         if (!other) return;
                         const sameText = String(other.text || '').trim().toLowerCase() === normText;
-                        const isRec = other.recurrence && other.recurrence !== 'none';
-                        if (sameText && isRec) {
+                        if (sameText) {
                           if (!other.endDate || other.endDate > currentRotinaDate) {
                             other.endDate = currentRotinaDate;
                           }
@@ -2256,8 +2258,7 @@
                       dObj[k] = dObj[k].filter(other => {
                         if (!other) return false;
                         const sameText = String(other.text || '').trim().toLowerCase() === normText;
-                        const isRec = other.recurrence && other.recurrence !== 'none';
-                        return !(sameText && isRec);
+                        return !sameText;
                       });
                     }
                   });
