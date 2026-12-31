@@ -2158,7 +2158,22 @@
           sel.addEventListener('change', () => {
             const [k, id] = sel.dataset.rotRec.split(':');
             const it = day[k].find(i => i.id === id);
-            if (it) { it.recurrence = sel.value; if (!it.startDate) it.startDate = currentRotinaDate; }
+            if (it) {
+              const newRec = sel.value;
+              const normText = String(it.text || '').trim().toLowerCase();
+              it.recurrence = newRec;
+              if (!it.startDate) it.startDate = currentRotinaDate;
+              Object.keys(r.byDate || {}).forEach(dISO => {
+                const dObj = r.byDate[dISO];
+                if (!dObj || !Array.isArray(dObj[k])) return;
+                dObj[k].forEach(other => {
+                  if (other && String(other.text || '').trim().toLowerCase() === normText) {
+                    other.recurrence = newRec;
+                    if (!other.startDate) other.startDate = it.startDate;
+                  }
+                });
+              });
+            }
             saveData(all); renderRotina(area);
           });
         });
