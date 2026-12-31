@@ -763,6 +763,26 @@
       <div class="cat-summary-section">
         <div id="categoriesSummaryGrid" class="cat-grid"></div>
       </div>
+      <div id="catReflexaoBox" class="subcard" style="margin-top:18px;margin-bottom:0;">
+        <div class="subcard-title" style="margin-bottom:10px;">Reflexão do dia</div>
+        <div id="catReflexaoMoodPicker" class="row-wrap mb-2" style="gap:6px;"></div>
+        <div id="catReflexaoDisplay" class="hidden">
+          <div class="list-item" style="align-items:flex-start;">
+            <div style="flex:1;min-width:0;">
+              <div id="catReflexaoMoodBadge" class="row-wrap" style="gap:6px;margin-bottom:6px;"></div>
+              <div id="catReflexaoText" class="list-text" style="white-space:pre-wrap;"></div>
+            </div>
+            <div class="row" style="flex-shrink:0;gap:5px;">
+              <button id="catReflexaoEditBtn" type="button" class="btn-icon" style="color:#fbbf24;" title="Editar">✏️</button>
+              <button id="catReflexaoDelBtn" type="button" class="btn-icon" title="Excluir">×</button>
+            </div>
+          </div>
+        </div>
+        <form id="catReflexaoForm" class="stack-sm">
+          <textarea id="catReflexaoInp" class="field" rows="2" placeholder="Escreva uma frase ou palavra do dia..."></textarea>
+          <button type="submit" class="btn btn-primary" style="width:100%;">Salvar</button>
+        </form>
+      </div>
     </div>
     <footer class="footer">
       Todos os direitos reservados para:<br />
@@ -1417,6 +1437,76 @@
       const moduleContainer = document.getElementById('moduleContainer');
       const dropdown = document.getElementById('areaSelectorDropdown');
 
+      const REFLEXAO_MOODS = ['😄', '🤩', '🙂', '🧘', '😐', '😴', '😔', '😡'];
+
+      function renderCatReflexao() {
+        const box = document.getElementById('catReflexaoBox');
+        if (!box) return;
+        const all = loadData();
+        if (!all.reflexaoDia || typeof all.reflexaoDia !== 'object') {
+          all.reflexaoDia = { text: '', mood: '' };
+        }
+        const ref = all.reflexaoDia;
+
+        const moodPicker = document.getElementById('catReflexaoMoodPicker');
+        const displayEl = document.getElementById('catReflexaoDisplay');
+        const moodBadgeEl = document.getElementById('catReflexaoMoodBadge');
+        const textEl = document.getElementById('catReflexaoText');
+        const formEl = document.getElementById('catReflexaoForm');
+        const inpEl = document.getElementById('catReflexaoInp');
+        const editBtn = document.getElementById('catReflexaoEditBtn');
+        const delBtn = document.getElementById('catReflexaoDelBtn');
+
+        moodPicker.innerHTML = REFLEXAO_MOODS.map(em => `
+          <button type="button" class="day-tab ${ref.mood === em ? 'active' : ''}" data-ref-mood="${em}" style="padding:6px 10px;font-size:16px;line-height:1;">${em}</button>
+        `).join('');
+
+        moodPicker.querySelectorAll('[data-ref-mood]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            ref.mood = ref.mood === btn.dataset.refMood ? '' : btn.dataset.refMood;
+            saveData(all);
+            renderCatReflexao();
+          });
+        });
+
+        const hasText = Boolean(ref.text && ref.text.trim());
+        if (hasText) {
+          displayEl.classList.remove('hidden');
+          formEl.classList.add('hidden');
+          moodBadgeEl.innerHTML = ref.mood ? `<span class="badge">${esc(ref.mood)}</span>` : '';
+          textEl.textContent = ref.text;
+        } else {
+          displayEl.classList.add('hidden');
+          formEl.classList.remove('hidden');
+          inpEl.value = '';
+        }
+
+        formEl.onsubmit = (e) => {
+          e.preventDefault();
+          const val = inpEl.value.trim();
+          if (!val) return;
+          ref.text = val;
+          saveData(all);
+          showToast('Reflexão salva.');
+          renderCatReflexao();
+        };
+
+        editBtn.onclick = () => {
+          displayEl.classList.add('hidden');
+          formEl.classList.remove('hidden');
+          inpEl.value = ref.text || '';
+          inpEl.focus();
+        };
+
+        delBtn.onclick = () => {
+          openConfirm('Excluir reflexão', 'Deseja excluir a reflexão do dia?', () => {
+            ref.text = '';
+            saveData(all);
+            renderCatReflexao();
+          });
+        };
+      }
+
       function showHome() {
         dropdown.classList.add('hidden');
         categoriesScreen.classList.add('hidden');
@@ -1429,6 +1519,7 @@
         moduleScreen.classList.add('hidden');
         categoriesScreen.classList.remove('hidden');
         buildMenus();
+        renderCatReflexao();
       }
 
       function buildMenus() {
