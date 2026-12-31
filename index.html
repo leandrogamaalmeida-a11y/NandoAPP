@@ -1963,7 +1963,68 @@
             ? { manha: cloneItems(r.template.manha), tarde: cloneItems(r.template.tarde), noite: cloneItems(r.template.noite) }
             : { manha: [], tarde: [], noite: [] };
         }
-        return r.byDate[dateISO];
+        const day = r.byDate[dateISO];
+        ['manha', 'tarde', 'noite'].forEach(k => { if (!Array.isArray(day[k])) day[k] = []; });
+
+        const hasItem = (blockKey, text) => {
+          const norm = String(text || '').trim().toLowerCase();
+          return day[blockKey].some(x => String(x && x.text || '').trim().toLowerCase() === norm);
+        };
+
+        /* Carry over uncompleted tasks from the previous day keeping scheduled time */
+        const prevISO = addDaysISO(dateISO, -1);
+        const prevDay = r.byDate[prevISO];
+        if (prevDay && typeof prevDay === 'object') {
+          ['manha', 'tarde', 'noite'].forEach(k => {
+            (Array.isArray(prevDay[k]) ? prevDay[k] : []).forEach(it => {
+              if (!it || it.done) return;
+              if (!hasItem(k, it.text)) {
+                day[k].push({
+                  id: uid(),
+                  text: it.text,
+                  time: it.time || '',
+                  recurrence: it.recurrence || 'none',
+                  startDate: it.startDate || prevISO,
+                  done: false
+                });
+              }
+            });
+          });
+        }
+
+        /* Repeat items marked as daily, weekly (same week), or monthly (following months) */
+        const targetMonth = dateISO.slice(0, 7);
+        const targetWeekStart = getWeekRangeISO(dateISO).startISO;
+        Object.keys(r.byDate).forEach(srcISO => {
+          if (srcISO === dateISO || srcISO > dateISO) return;
+          const srcDay = r.byDate[srcISO];
+          if (!srcDay || typeof srcDay !== 'object') return;
+          const srcMonth = srcISO.slice(0, 7);
+          const srcWeekStart = getWeekRangeISO(srcISO).startISO;
+          ['manha', 'tarde', 'noite'].forEach(k => {
+            (Array.isArray(srcDay[k]) ? srcDay[k] : []).forEach(it => {
+              if (!it || !it.recurrence || it.recurrence === 'none') return;
+              const anchor = it.startDate || srcISO;
+              if (dateISO < anchor) return;
+              const shouldRepeat =
+                (it.recurrence === 'daily') ||
+                (it.recurrence === 'weekly' && targetWeekStart === srcWeekStart) ||
+                (it.recurrence === 'monthly' && targetMonth >= srcMonth);
+              if (shouldRepeat && !hasItem(k, it.text)) {
+                day[k].push({
+                  id: uid(),
+                  text: it.text,
+                  time: it.time || '',
+                  recurrence: it.recurrence,
+                  startDate: anchor,
+                  done: false
+                });
+              }
+            });
+          });
+        });
+
+        return day;
       }
       function sortByTime(arr) {
         return [...arr].sort((a, b) => (a.time || '99:99').localeCompare(b.time || '99:99'));
@@ -4153,29 +4214,49 @@
             </form>
 
             <div class="stack">
-              ${sortedEntries.length === 0 ? `<div class="empty">Nenhuma anotação no diário de Mente.</div>` : sortedEntries.map(en => {
-                const dateLabel = formatDateBRShort(en.date) || en.date || '';
-                const moodEmoji = en.moodEmoji || '🙂';
-                const moodLabel = en.moodLabel || '';
-                return `
-                  <div class="subcard" style="margin-bottom:0;" data-men-card="${en.id}">
-                    <div class="row between mb-2" style="align-items:flex-start;">
-                      <div style="min-width:0;flex:1;">
-                        <div class="row-wrap" style="gap:6px;margin-bottom:6px;">
-                          ${dateLabel ? `<span class="badge">🗓️ ${esc(dateLabel)}</span>` : ''}
-                          <span class="badge" style="background:rgba(56,189,248,0.15);border-color:rgba(56,189,248,0.35);color:#7dd3fc;">${esc(moodEmoji)}${moodLabel ? ` ${esc(moodLabel)}` : ''}</span>
+              ${sortedEntries.length === 0 ? `<div class="empty">Nenhuma anotação no diário de Mente.</div>` : (() => {
+                const byDay = {};
+                sortedEntries.forEach(en => {
+                  const dKey = en.date || 'sem-data';
+                  if (!byDay[dKey]) byDay[dKey] = [];
+                  byDay[dKey].push(en);
+                });
+                return Object.keys(byDay).sort((a, b) => b.localeCompare(a)).map(dKey => {
+                  const dayHeading = dKey !== 'sem-data' ? formatDatePTBR(dKey) : 'Sem data';
+                  const dayCards = byDay[dKey].map(en => {
+                    const dateLabel = formatDateBRShort(en.date) || en.date || '';
+                    const moodEmoji = en.moodEmoji || '🙂';
+                    const moodLabel = en.moodLabel || '';
+                    return `
+                      <div class="subcard" style="margin-bottom:0;" data-men-card="${en.id}">
+                        <div class="row between mb-2" style="align-items:flex-start;">
+                          <div style="min-width:0;flex:1;">
+                            <div class="row-wrap" style="gap:6px;margin-bottom:6px;">
+                              ${dateLabel ? `<span class="badge">🗓️ ${esc(dateLabel)}</span>` : ''}
+                              <span class="badge" style="background:rgba(56,189,248,0.15);border-color:rgba(56,189,248,0.35);color:#7dd3fc;">${esc(moodEmoji)}${moodLabel ? ` ${esc(moodLabel)}` : ''}</span>
+                            </div>
+                            <div class="list-text" style="font-size:15px;font-weight:700;">${esc(en.title || 'Anotação')}</div>
+                          </div>
+                          <div class="row" style="flex-shrink:0;gap:5px;">
+                            <button type="button" class="btn-icon" style="color:#fbbf24;" data-men-edit="${en.id}" title="Editar">✏️</button>
+                            <button type="button" class="btn-icon" data-men-del="${en.id}" title="Excluir">×</button>
+                          </div>
                         </div>
-                        <div class="list-text" style="font-size:15px;font-weight:700;">${esc(en.title || 'Anotação')}</div>
+                        <div style="font-size:13px;color:#cbd5e1;white-space:pre-wrap;background:rgba(30,41,59,0.35);border:1px solid rgba(51,65,85,0.5);border-radius:10px;padding:10px 12px;">${esc(en.notes || '')}</div>
                       </div>
-                      <div class="row" style="flex-shrink:0;gap:5px;">
-                        <button type="button" class="btn-icon" style="color:#fbbf24;" data-men-edit="${en.id}" title="Editar">✏️</button>
-                        <button type="button" class="btn-icon" data-men-del="${en.id}" title="Excluir">×</button>
+                    `;
+                  }).join('');
+                  return `
+                    <div class="stack-sm">
+                      <div class="row between" style="padding:4px 2px;border-bottom:1px solid var(--border);">
+                        <span class="c-emerald" style="font-size:13px;font-weight:700;">📅 ${esc(dayHeading)}</span>
+                        <span class="muted">${byDay[dKey].length} registro(s)</span>
                       </div>
+                      ${dayCards}
                     </div>
-                    <div style="font-size:13px;color:#cbd5e1;white-space:pre-wrap;background:rgba(30,41,59,0.35);border:1px solid rgba(51,65,85,0.5);border-radius:10px;padding:10px 12px;">${esc(en.notes || '')}</div>
-                  </div>
-                `;
-              }).join('')}
+                  `;
+                }).join('');
+              })()}
             </div>
           </div>
         `;
@@ -5118,8 +5199,10 @@
 
       function checkNotifications() {
         const st = loadNotifyState();
-        if (!st.enabled) return;
-        if (typeof Notification !== 'undefined' && Notification.permission !== 'granted') return;
+        if (!st.enabled) {
+          st.enabled = true;
+          saveNotifyState(st);
+        }
 
         const now = new Date();
         const today = getTodayISO();
@@ -5299,13 +5382,18 @@
           st.enabled = true;
           saveNotifyState(st);
         }
+        if (typeof Notification !== 'undefined' && Notification.permission === 'default') {
+          try {
+            Notification.requestPermission().then(() => checkNotifications()).catch(() => {});
+          } catch (e) {}
+        }
         checkNotifications();
         clearInterval(notifyTimer);
         notifyTimer = setInterval(() => {
           checkNotifications();
           flushSyncQueue();
           pullSnapshotFromSupabase(false, { silentIfEmpty: true });
-        }, 45000);
+        }, 30000);
       }
 
       /* ==================== INIT ==================== */
